@@ -3,6 +3,12 @@
 Proxy de debugging HTTP/HTTPS multiplataforma (macOS, Windows y Linux), inspirado en Proxyman.
 Hecho con **Electron + Node.js**, sin servicios externos: todo corre en tu máquina.
 
+![Proxyboy: requests agrupados por app, con el inspector abajo](docs/screenshots/main.png)
+
+**Contenido:** [Funcionalidades](#funcionalidades) · [Instalación](#instalación) · [Primeros pasos](#primeros-pasos) ·
+[Simulador de iOS](#simulador-de-ios) · [Emulador Android](#emulador-android-o-teléfono-por-usb) ·
+[Celular por Wi-Fi](#celular-por-wi-fi) · [Reglas](#reglas) · [Consola](#consola) · [Tests](#tests)
+
 ## Funcionalidades
 
 - **Captura HTTP y HTTPS** (MITM con CA local generada en tu equipo).
@@ -28,10 +34,16 @@ Hecho con **Electron + Node.js**, sin servicios externos: todo corre en tu máqu
 - Hacia los servidores confía en las CAs del sistema operativo además de las de Node: funciona con inspección TLS corporativa (Netskope, Zscaler…).
 - Modo consola sin UI.
 
-## Uso
+## Instalación
+
+Necesitás **Node.js 18+** y `git`.
 
 ```bash
-npm install
+git clone https://github.com/alekandrov/proxyboy.git
+```
+
+```bash
+cd proxyboy && npm install
 ```
 
 ```bash
@@ -44,62 +56,154 @@ npm start
 npm run install-app
 ```
 
-Crea **Proxyboy.app** en Aplicaciones (aparece en Launchpad y Spotlight). Corre el código de este repo: después de un `git pull` alcanza con reabrirla. Si actualizás Electron (`npm install`), volvé a correr el comando.
+Crea **Proxyboy.app** en Aplicaciones (aparece en Launchpad y Spotlight). Corre el código de este repo: después de un `git pull`
+alcanza con reabrirla. Si actualizás Electron (`npm install`), volvé a correr el comando.
 
-Al abrir Proxyboy se activa solo el **proxy del sistema** y se desactiva al cerrarlo (se puede cambiar en **SSL**).
+## Primeros pasos
 
-1. Tocá **Certificado → Instalar y confiar** (una sola vez). Si usás el simulador de iOS, tocá también **Instalar en simuladores**: cada simulador tiene su propio almacén de certificados.
-2. Tocá **Proxy del sistema**, o configurá tu app/dispositivo con `IP:9090`.
-3. Elegí qué descifrar: clic derecho sobre una app → *Habilitar SSL Proxying para todo el tráfico de…*, o sobre un dominio, o agregá patrones en **SSL** (ej. `*.example.com`).
-4. Las apps reutilizan conexiones abiertas: si no ves requests nuevos, reiniciá la app (para apps del simulador: clic derecho → *Reiniciar en el simulador*).
-
-### Emulador Android o teléfono por USB
-**Recomendado: Proxyboy VPN.** En **Certificado → Android**, tocá **Activar VPN**: instala la app *Proxyboy VPN* en el dispositivo,
-le da el permiso de VPN (sin diálogo) y la conecta a Proxyboy. La VPN toma todo el tráfico del sistema, así que también se ve
-el de apps que ignoran el proxy de Android (**Flutter, React Native**). Cada request aparece con el nombre de la app que lo hizo
-y el dispositivo, y el SSL Proxying por app funciona con el paquete (ej. `com.example.app`). HTTP y HTTPS van a Proxyboy
-(el nombre del host sale del SNI o del header `Host`); el resto del TCP y el UDP salen directo, y QUIC se bloquea para que las apps usen TCP.
-Lo que Proxyboy no descifra (sin regla de SSL Proxying) sale directo desde el dispositivo, como sin VPN.
-Al cerrar Proxyboy se apaga la VPN. Para descifrar HTTPS la app igual tiene que confiar en el certificado (ver abajo).
-La app está en `android-vpn/` y se compila con `android-vpn/build.sh` (solo SDK build-tools + JDK, sin Gradle);
-el APK queda en `src/main/assets/proxyboy-vpn.apk`.
-
-**Certificado:** en emuladores con imagen **Google APIs** (permiten `adb root`) *Activar VPN* también instala la CA de Proxyboy
-como certificado de usuario. En imágenes **Google Play** o teléfonos reales queda en `Descargas/proxyboy-ca.crt` para instalarla desde Ajustes.
-Cada compu genera su propia CA, así que esto se hace una vez por compu y por emulador.
-
-**Desde la terminal** (mismo resultado, sin abrir la UI):
+Al abrir Proxyboy se activa solo el **proxy del sistema** (`127.0.0.1:9090`) y se desactiva al cerrarlo
+(se puede cambiar en **SSL**). Si Proxyboy se cierra de golpe y te quedás sin internet, desactivalo a mano:
 
 ```bash
-npm run android                          # todos los dispositivos conectados
-npm run android -- --serial emulator-5554
-npm run android -- --stop                # apaga la VPN
+networksetup -setwebproxystate Wi-Fi off && networksetup -setsecurewebproxystate Wi-Fi off
 ```
 
-Usa la CA y el puerto de la app de escritorio (o `--data ~/.proxyboy` para la del modo consola).
+1. **Certificado → Instalar y confiar** (una sola vez por compu; macOS pide tu contraseña). Cada compu genera su propia CA.
+2. **Elegí qué descifrar.** Por defecto el HTTPS pasa como túnel (se ve el dominio pero no el contenido). Opciones:
+   - clic derecho sobre una app → *Habilitar SSL Proxying para todo el tráfico de…* (lo más práctico),
+   - clic derecho sobre un dominio,
+   - o patrones en **SSL** (ej. `*.example.com`).
+3. **Reiniciá la app que querés ver.** Las apps reutilizan las conexiones abiertas antes de activar el proxy:
+   si no aparecen requests nuevos, cerrala y abrila. Proxyboy avisa arriba de la lista cuando detecta una app con
+   conexiones directas que no pasan por el proxy.
 
-**Para ver una app descifrada:** clic derecho sobre la app → SSL Proxying. La app tiene que confiar en CAs de usuario
-(`network_security_config` con `<certificates src="user"/>` en `debug-overrides`, solo builds debug). Flutter no usa ese almacén:
-hay que confiar en la CA desde el código de la app.
+Atajos: **↑/↓** recorren la lista (Shift agrega a la selección), **⌘F** busca, **⌘C** copia la URL, **Delete** borra,
+doble clic edita y repite el request.
 
-**Alternativa: proxy HTTP de Android.** Tocá **Proxy** en el dispositivo: pone el proxy (`10.0.2.2` en emuladores, `adb reverse` en USB),
-copia el certificado a `Descargas/proxyboy-ca.crt` y abre Ajustes. En el dispositivo: Seguridad → Más ajustes de seguridad →
-Encriptación y credenciales → Instalar un certificado → **Certificado de CA**. La app tiene que confiar en CAs de usuario
-(`network_security_config` con `<certificates src="user"/>` en `debug-overrides`). Al cerrar Proxyboy se quita el proxy del dispositivo.
-El tráfico aparece en Apps como **Emulador Android** o **Android (USB)**. Necesita `adb` (Android SDK platform-tools).
+![Clic derecho sobre una app del simulador](docs/screenshots/app-menu.png)
 
-### Celular / simulador
-Poné el proxy HTTP del Wi-Fi en `IP-de-tu-compu:9090`, abrí `http://proxy.boy` y descargá el certificado.
-- iOS: además activá la confianza en Ajustes → General → Información → Confianza de certificados.
-- Android 7+: la app debe confiar en CAs de usuario (`network_security_config`, solo en debug).
+## Simulador de iOS
 
-### Consola
+El simulador usa la red de la Mac, así que **pasa por el proxy del sistema** sin configurar nada. Lo único que necesita
+es confiar en el certificado: **cada simulador tiene su propio almacén**, que la Mac confíe en Proxyboy no alcanza.
+
+1. Encendé el simulador (Xcode → Open Developer Tool → Simulator, o corré la app desde Xcode).
+2. En Proxyboy: **Certificado → Instalar en simuladores iOS**. Lo instala en todos los simuladores encendidos con
+   `xcrun simctl keychain <udid> add-root-cert` (no hace falta tocar Ajustes del simulador).
+   También desde el clic derecho sobre la app: *Instalar certificado en iPhone…*.
+3. En **Apps** aparece cada app del simulador con su nombre, ícono y dispositivo (ej. *Mi App · iPhone 17 Pro · iOS 26.2*).
+   Clic derecho → **Habilitar SSL Proxying para todo el tráfico de Mi App**.
+4. Clic derecho → **Reiniciar Mi App en el simulador** para que abra conexiones nuevas a través del proxy.
+
+**Si no ves los requests:**
+- *Aparecen como túnel (🔒 sin contenido):* falta habilitar SSL Proxying para la app o el dominio.
+- *Aparecen con error SSL:* el simulador no tiene el certificado (paso 2). Si borraste o creaste un simulador nuevo, instalalo otra vez.
+- *No aparecen:* la app sigue usando conexiones viejas (reiniciala) o el proxy del sistema está apagado (botón **Proxy del sistema**).
+- *La app hace certificate pinning:* Proxyboy no puede descifrarla; hay que desactivar el pinning en el build de debug.
+
+Un iPhone o iPad real se configura por Wi-Fi: ver [Celular por Wi-Fi](#celular-por-wi-fi).
+
+![Certificado: simuladores de iOS y dispositivos Android](docs/screenshots/certificado.png)
+
+## Emulador Android o teléfono por USB
+
+Necesita `adb` (Android Studio → SDK platform-tools). Proxyboy lo busca en el `PATH`, en `ANDROID_HOME` y en la ubicación
+por defecto del SDK (`~/Library/Android/sdk` en macOS). Abrí **Certificado**: en la sección **Android** aparecen los
+emuladores encendidos y los teléfonos conectados por USB (con depuración USB activada).
+
+### Opción 1 (recomendada): Proxyboy VPN
+
+Tocá **Activar VPN** en el dispositivo:
+
+1. Instala la app *Proxyboy VPN* en el dispositivo, le da el permiso de VPN (sin diálogo) y la conecta a Proxyboy.
+2. La VPN toma **todo** el tráfico del sistema: también se ve el de apps que ignoran el proxy de Android (**Flutter, React Native**).
+3. Cada request aparece con el nombre de la app que lo hizo y el dispositivo. El SSL Proxying por app funciona con el paquete
+   (ej. `com.example.app`).
+
+HTTP y HTTPS van a Proxyboy (el host sale del SNI o del header `Host`); el resto del TCP y el UDP salen directo, y QUIC
+se bloquea para que las apps usen TCP. Lo que Proxyboy no descifra sale directo desde el dispositivo, como sin VPN.
+Al cerrar Proxyboy se apaga la VPN.
+
+### Opción 2: proxy HTTP de Android
+
+Tocá **Proxy**: configura el proxy del dispositivo (`10.0.2.2:9090` en emuladores; en USB usa `adb reverse` y `127.0.0.1:9090`),
+copia el certificado a `Descargas/proxyboy-ca.crt` y abre Ajustes. Las apps que ignoran el proxy (Flutter, React Native) no se ven.
+Al cerrar Proxyboy se quita el proxy. El tráfico aparece como **Emulador Android** o **Android (USB)**.
+
+### Certificado en Android
+
+Para descifrar HTTPS la app tiene que confiar en el certificado de Proxyboy:
+
+- **Emuladores con imagen *Google APIs*** (permiten `adb root`): *Activar VPN* instala la CA como certificado de usuario automáticamente.
+- **Imágenes *Google Play* y teléfonos reales:** queda en `Descargas/proxyboy-ca.crt`. En el dispositivo:
+  Ajustes → Seguridad → Más ajustes de seguridad → Encriptación y credenciales → Instalar un certificado → **Certificado de CA**.
+- **La app tiene que confiar en CAs de usuario** (Android 7+). En el build de debug, `res/xml/network_security_config.xml`:
+
+```xml
+<network-security-config>
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </debug-overrides>
+</network-security-config>
+```
+
+  y en el `AndroidManifest.xml`: `<application android:networkSecurityConfig="@xml/network_security_config" …>`.
+- **Flutter** no usa el almacén de Android: hay que confiar en la CA desde el código de la app (solo en debug).
+
+Después: clic derecho sobre la app en **Apps** → SSL Proxying, y reiniciá la app.
+
+### Desde la terminal
+
+Mismo resultado sin abrir la UI (usa la CA y el puerto de la app de escritorio, o `--data ~/.proxyboy` para la del modo consola):
+
+```bash
+npm run android
+```
+
+```bash
+npm run android -- --serial emulator-5554
+```
+
+```bash
+npm run android -- --stop
+```
+
+### ¿El emulador está en otra compu?
+
+Lo más simple es instalar Proxyboy en esa compu (clonar el repo, `npm install`, `npm start`). Si no, en el emulador poné el
+proxy apuntando a la IP de la compu donde corre Proxyboy (ej. `192.168.0.10:9090`) e instalá el certificado desde `http://proxy.boy`.
+
+La app *Proxyboy VPN* está en `android-vpn/` y se compila con `android-vpn/build.sh` (SDK build-tools + JDK, sin Gradle);
+el APK queda en `src/main/assets/proxyboy-vpn.apk`.
+
+## Celular por Wi-Fi
+
+1. Celular y compu en la misma red. En **Certificado → Celulares por Wi-Fi** está la dirección a usar (ej. `192.168.0.10:9090`).
+2. En el celular: Wi-Fi → la red → Proxy → **Manual**, con esa IP y el puerto `9090`.
+3. Abrí `http://proxy.boy` en el navegador del celular y descargá el certificado.
+   - **iOS:** Ajustes → General → VPN y gestión de dispositivos → instalar el perfil. Después Ajustes → General →
+     Información → **Confianza de certificados** → activar Proxyboy.
+   - **Android:** instalarlo como *Certificado de CA* (ver [Certificado en Android](#certificado-en-android)).
+4. Las apps del celular se identifican por User-Agent.
+
+## Reglas
+
+**Reglas** (⌘⌥L) abre una ventana que se puede mover arrastrando el título. Los cambios **se aplican al instante**: no hay que guardar.
+También se crean desde el clic derecho sobre un request (ej. *Map Local (mockear respuesta)…* copia la respuesta real).
+En Map Local el body se ve como **Pretty** (JSON indentado) o **Raw** (una línea); lo que pegás respeta la vista elegida.
+
+![Reglas: Map Local con body Pretty / Raw](docs/screenshots/reglas.png)
+
+## Consola
 
 ```bash
 npm run proxy -- --port 9090 --ssl "*.example.com,api.otro.com"
 ```
 
-### Empaquetar
+## Empaquetar
 
 ```bash
 npm run dist:mac
@@ -145,7 +249,8 @@ Los scripts corren en un sandbox de Node (`vm`) con timeout de 2 s. No es un ais
 | `src/main/rules.js` | Matching con comodines, Map Remote y sandbox de scripts |
 | `src/main/websocket.js` | Parser de frames WebSocket |
 | `src/main/procinfo.js` | Identifica la app de cada conexión (lsof / netstat / ss + bundle, simulador iOS, User-Agent) |
-| `src/main/android.js` | Emuladores y dispositivos Android vía adb (proxy, certificado, restaurar al salir) |
+| `src/main/android.js` | Emuladores y dispositivos Android vía adb (proxy, VPN, certificado, restaurar al salir) |
+| `android-vpn/` | App Proxyboy VPN para Android |
 | `src/main/ca.js` | CA raíz y certificados por host (node-forge) |
 | `src/main/system.js` | Proxy del sistema y confianza del certificado por SO |
 | `src/main/main.js` | Proceso principal de Electron e IPC |
