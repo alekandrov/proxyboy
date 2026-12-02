@@ -29,4 +29,7 @@ contextBridge.exposeInMainWorld('proxyboy', {
   onBreakpoint: (cb) => ipcRenderer.on('breakpoint', (_e, bp) => cb(bp)),
   onFlows: (cb) => ipcRenderer.on('flows', (_e, data) => cb(data)),
   onCommand: (cb) => ipcRenderer.on('command', (_e, cmd) => cb(cmd)),
+  openWindow: (kind, args) => ipcRenderer.invoke('window:open', kind, args),
+  onAuxOpen: (cb) => ipcRenderer.on('aux-open', (_e, args) => cb(args)),
+  onStateChanged: (cb) => ipcRenderer.on('state-changed', () => cb()),
 });

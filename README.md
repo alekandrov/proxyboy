@@ -77,8 +77,11 @@ networksetup -setwebproxystate Wi-Fi off && networksetup -setsecurewebproxystate
    si no aparecen requests nuevos, cerrala y abrila. Proxyboy avisa arriba de la lista cuando detecta una app con
    conexiones directas que no pasan por el proxy.
 
-Atajos: **↑/↓** recorren la lista (Shift agrega a la selección), **⌘F** busca, **⌘C** copia la URL, **Delete** borra,
-doble clic edita y repite el request.
+Atajos: **↑/↓** recorren la lista (Shift agrega a la selección), **⌘A** selecciona todo lo visible, **⌫** borra los
+seleccionados, **⌘F** busca, **⌘C** copia la URL, doble clic edita y repite el request.
+
+Reglas, Certificado, SSL, Nuevo request y Comparar se abren en **ventanas propias**: se pueden mover por toda la pantalla
+(o a otro monitor) mientras seguís viendo el tráfico.
 
 ![Clic derecho sobre una app del simulador](docs/screenshots/app-menu.png)
 
@@ -191,9 +194,9 @@ el APK queda en `src/main/assets/proxyboy-vpn.apk`.
 
 ## Reglas
 
-**Reglas** (⌘⌥L) abre una ventana que se puede mover arrastrando el título. Los cambios **se aplican al instante**: no hay que guardar.
+**Reglas** (⌘⌥L) se abre en su propia ventana. Los cambios **se aplican al instante**: no hay que guardar.
 También se crean desde el clic derecho sobre un request (ej. *Map Local (mockear respuesta)…* copia la respuesta real).
-En Map Local el body se ve como **Pretty** (JSON indentado) o **Raw** (una línea); lo que pegás respeta la vista elegida.
+En Map Local el body se ve como **Pretty** (JSON indentado y con colores) o **Raw** (una línea); lo que pegás respeta la vista elegida.
 
 ![Reglas: Map Local con body Pretty / Raw](docs/screenshots/reglas.png)
 

@@ -187,22 +187,73 @@ function createWindow() {
     win.webContents.on('console-message', (_e, level, msg) => console.log('[renderer]', msg));
     setTimeout(async () => {
       for (const step of JSON.parse(process.env.PROXYBOY_STEPS)) {
-        if (step.js) await win.webContents.executeJavaScript(step.js).catch((e) => console.log('step error', e));
+        const target = step.win ? auxWindows.get(step.win) : win;
+        if (step.js && target) await target.webContents.executeJavaScript(step.js).catch((e) => console.log('step error', e));
+        // Teclas reales: [{"keyCode":"A","modifiers":["meta"]}, {"keyCode":"Backspace"}]
+        for (const k of step.keys || []) {
+          for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: k.keyCode, modifiers: k.modifiers || [] });
+          await new Promise((r) => setTimeout(r, 150));
+        }
         await new Promise((r) => setTimeout(r, step.wait || 700));
         if (step.shot) {
-          fs.writeFileSync(step.shot, (await win.webContents.capturePage()).toPNG());
+          fs.writeFileSync(step.shot, (await (target || win).webContents.capturePage()).toPNG());
           console.log('screenshot saved', step.shot);
         }
       }
       app.exit(0);
     }, Number(process.env.PROXYBOY_DELAY || 6000));
   }
-  win.on('closed', () => { releaseAllBreakpoints(); win = null; });
+  win.on('closed', () => {
+    releaseAllBreakpoints(); win = null;
+    for (const w of auxWindows.values()) if (!w.isDestroyed()) w.close();
+  });
   win.webContents.on('did-start-navigation', releaseAllBreakpoints);
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+}
+
+// ---------- Ventanas secundarias (Reglas, Certificado, SSL, Request, Comparar) ----------
+// Son ventanas del sistema: se pueden mover por toda la pantalla, incluso a otro monitor.
+// Cargan la misma UI en modo "aux" y abren directamente el editor pedido.
+const auxWindows = new Map(); // kind -> BrowserWindow
+const AUX_SIZE = {
+  rules: [1040, 820, 'Reglas'], cert: [820, 860, 'Certificado'], ssl: [660, 640, 'SSL Proxying'],
+  compose: [860, 720, 'Request'], diff: [1100, 820, 'Comparar'],
+};
+function openAuxWindow(kind, args = []) {
+  if (!AUX_SIZE[kind]) return;
+  const existing = auxWindows.get(kind);
+  if (existing && !existing.isDestroyed()) {
+    // Ya está abierta: le pasamos los nuevos datos (ej. una regla nueva desde el menú contextual)
+    existing.webContents.send('aux-open', args);
+    if (existing.isMinimized()) existing.restore();
+    existing.show(); existing.focus();
+    return;
+  }
+  const [width, height, title] = AUX_SIZE[kind];
+  const w = new BrowserWindow({
+    width, height, minWidth: 480, minHeight: 360, title, icon: ICON, backgroundColor: '#1e1e1e', show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  auxWindows.set(kind, w);
+  w.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { aux: kind, args: JSON.stringify(args) } });
+  w.once('ready-to-show', () => w.show());
+  w.on('page-title-updated', (e) => e.preventDefault());
+  w.on('closed', () => { if (auxWindows.get(kind) === w) auxWindows.delete(kind); });
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  if (process.env.PROXYBOY_STEPS) w.webContents.on('console-message', (_e, level, msg) => console.log(`[${kind}]`, msg));
+}
+
+// Avisa a todas las ventanas que cambió la configuración (menos a la que hizo el cambio)
+function broadcastState(sender) {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed() && w.webContents !== sender) w.webContents.send('state-changed');
+  }
 }
 
 function buildMenu() {
@@ -250,7 +301,8 @@ function registerIPC() {
   ipcMain.handle('flows:delete', (_e, ids) => { for (const id of ids) proxy.flows.delete(id); });
   ipcMain.handle('recording:set', (_e, on) => { proxy.updateSettings({ recording: !!on }); return on; });
 
-  ipcMain.handle('settings:update', async (_e, patch) => {
+  ipcMain.handle('window:open', (_e, kind, args) => openAuxWindow(kind, args));
+  ipcMain.handle('settings:update', async (e, patch) => {
     const portChanged = patch.port && Number(patch.port) !== proxy.port;
     settings = { ...settings, ...patch };
     saveSettings();
@@ -261,16 +313,19 @@ function registerIPC() {
       await startProxy(Number(settings.port));
       if (wasSystem) await system.enableSystemProxy(proxy.port);
     }
+    broadcastState(e.sender);
     return state();
   });
 
-  ipcMain.handle('system-proxy:set', async (_e, on) => {
+  ipcMain.handle('system-proxy:set', async (e, on) => {
     if (on) { await system.enableSystemProxy(proxy.port); systemProxyOwned = true; } else { await system.disableSystemProxy(); systemProxyOwned = false; }
+    broadcastState(e.sender);
     return state();
   });
 
-  ipcMain.handle('cert:install', async () => {
+  ipcMain.handle('cert:install', async (e) => {
     await system.installCertificate(ca.caCertPath);
+    broadcastState(e.sender);
     return state();
   });
   ipcMain.handle('cert:export', async () => {

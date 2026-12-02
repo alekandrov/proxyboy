@@ -5,6 +5,10 @@ const api = window.proxyboy;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const ROW_H = 22;
+// Ventana secundaria (Reglas, Certificado, SSL, Request, Comparar): misma UI, solo con ese editor
+const QS = new URLSearchParams(location.search);
+const AUX = QS.get('aux');
+const AUX_ARGS = (() => { try { return JSON.parse(QS.get('args') || '[]'); } catch { return []; } })();
 
 const store = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } };
 const persist = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignorar */ } };
@@ -35,6 +39,7 @@ const S = {
 // ---------------- Inicio ----------------
 async function init() {
   if (navigator.platform.toLowerCase().includes('mac')) document.body.classList.add('mac');
+  if (AUX) { initAux(); return; }
   loadColumns();
   renderHeader();
   bindHeader();
@@ -55,8 +60,32 @@ async function init() {
     if (focusChanged) loadDetail(S.focusId, true);
   });
   api.onCommand(runCommand);
+  api.onStateChanged(() => reloadState());
   api.onBreakpoint((bp) => { S.bpQueue.push(bp); if (S.bpQueue.length === 1) showBreakpoint(); });
   bindUI();
+}
+
+async function initAux() {
+  document.body.classList.add('aux');
+  S.app = await api.state();
+  await openAux(AUX_ARGS);
+  // La ventana ya estaba abierta y la pidieron de nuevo (ej. "Map Local…" desde el menú contextual)
+  api.onAuxOpen((args) => openAux(args, true));
+  api.onStateChanged(async () => {
+    S.app = await api.state();
+    if (S.onExternalState) S.onExternalState();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+}
+
+async function openAux(args, again) {
+  if (AUX === 'rules') {
+    if (again && !args[1]) return; // sin regla nueva: dejamos el editor como está
+    openRules(...args);
+  } else if (AUX === 'cert') openCertificate();
+  else if (AUX === 'ssl') openSSLSettings();
+  else if (AUX === 'compose') openCompose(args[0] != null ? await api.detail(args[0]) : undefined);
+  else if (AUX === 'diff') openDiff(args[0], args[1]);
 }
 
 function addFlow(f) {
@@ -487,12 +516,18 @@ async function clearAll() {
 async function deleteSelected() {
   const ids = selectedIds();
   if (!ids.length) return;
-  await api.deleteFlows(ids);
   const set = new Set(ids);
+  // Después de borrar queda seleccionada la fila siguiente (o la anterior si era la última)
+  const first = S.view.findIndex((f) => set.has(f.id));
+  await api.deleteFlows(ids);
   S.flows = S.flows.filter((f) => !set.has(f.id));
   ids.forEach((id) => S.byId.delete(id));
   S.selected.clear(); S.focusId = null; S.detail = null;
-  renderInspector(); refresh();
+  const rest = S.view.filter((f) => !set.has(f.id));
+  const next = first >= 0 ? rest[Math.min(first, rest.length - 1)] : null;
+  refresh();
+  if (next) select(next.id); else renderInspector();
+  if (ids.length > 1) toast(`${ids.length} requests eliminados`);
 }
 
 async function toggleSystemProxy() {
@@ -758,13 +793,14 @@ function openModal(title, bodyHTML, buttons, { wide = false, note = '', onClose 
 function closeModal() {
   if (modalOnClose) { const f = modalOnClose; modalOnClose = null; f(); }
   $('#modal-backdrop').hidden = true; $('#modal').innerHTML = '';
+  if (AUX) window.close();
 }
 $('#modal-backdrop').addEventListener('mousedown', (e) => { if (e.target.id === 'modal-backdrop') closeModal(); });
 
 // Los modales se mueven arrastrando el título
 function makeDraggable(box) {
   box.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !e.target.closest('.m-head') || e.target.closest('button, input, select')) return;
+    if (AUX || e.button !== 0 || !e.target.closest('.m-head') || e.target.closest('button, input, select')) return;
     e.preventDefault();
     const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(box.style.transform) || [0, 0, 0];
     const ox = Number(m[1]) - e.clientX;
@@ -791,6 +827,7 @@ const textToHeaders = (txt) => txt.split('\n').map((l) => l.trim()).filter(Boole
 });
 
 function openCompose(d) {
+  if (!AUX) { api.openWindow('compose', [d ? d.id : null]); return; }
   const method = d ? d.method : 'GET';
   const url = d ? d.url : 'https://';
   const headers = d ? d.request.headers.filter(([k]) => !['proxy-connection', 'content-length'].includes(k.toLowerCase())) : [['Accept', '*/*']];
@@ -813,6 +850,7 @@ function openCompose(d) {
 }
 
 function openSSLSettings() {
+  if (!AUX) { api.openWindow('ssl', []); return; }
   const s = S.app.settings;
   openModal('SSL Proxying', `
     <label class="inline"><input type="checkbox" id="s-enabled" ${s.sslProxyingEnabled ? 'checked' : ''}> Habilitar SSL Proxying</label>
@@ -846,6 +884,7 @@ function openSSLSettings() {
 }
 
 function openCertificate() {
+  if (!AUX) { api.openWindow('cert', []); return; }
   const a = S.app;
   const ips = a.ips.map((i) => `${i.address}:${a.port} <span class="muted">(${esc(i.name)})</span>`).join('<br>') || '—';
   openModal('Certificado raíz de Proxyboy', `
@@ -1046,6 +1085,7 @@ function formatBody(text, mode) {
 const bodyViewPref = () => { try { return localStorage.getItem('mapLocalBodyView') || 'pretty'; } catch { return 'pretty'; } };
 
 function openRules(type = 'mapLocalRules', prefill) {
+  if (!AUX) { api.openWindow('rules', [type, prefill || null]); return; }
   const lists = {};
   for (const k of Object.keys(RULE_TYPES)) lists[k] = JSON.parse(JSON.stringify(S.app.settings[k] || []));
   let current = type;
@@ -1072,6 +1112,13 @@ function openRules(type = 'mapLocalRules', prefill) {
     saveTimer = setTimeout(saveNow, delay);
   };
   if (prefill) save(0);
+  S.onExternalState = () => {
+    if (saveTimer) return; // hay cambios propios por guardar: tienen prioridad
+    for (const k of Object.keys(RULE_TYPES)) lists[k] = JSON.parse(JSON.stringify(S.app.settings[k] || []));
+    if (editing) editing = lists[current].find((r) => r.id === editing.id) || null;
+    const active = document.activeElement;
+    if (!(active && root.contains(active) && /INPUT|TEXTAREA/.test(active.tagName))) draw();
+  };
 
   const fieldHTML = (f, r) => {
     const v = r[f.key];
@@ -1080,10 +1127,24 @@ function openRules(type = 'mapLocalRules', prefill) {
     if (f.type === 'textarea' || f.type === 'headers') {
       const val = f.type === 'headers' ? headersToText(v) : (v || '');
       const view = f.view ? `<span class="seg body-view">${['pretty', 'raw'].map((m) => `<button type="button" class="small-btn${bodyView === m ? ' active' : ''}" data-view="${m}">${m === 'pretty' ? 'Pretty' : 'Raw'}</button>`).join('')}</span>` : '';
-      if (f.view) return `<div class="field"><div class="field-head">${esc(f.label)}<span class="tb-flex"></span>${view}</div><textarea id="${id}" data-k="${f.key}" data-type="${f.type}" data-view-field rows="${f.rows || 6}" spellcheck="false" class="code-editor">${esc(val)}</textarea></div>`;
+      // En Pretty el JSON se colorea como en el inspector: una capa con colores detrás del textarea (que queda transparente)
+      if (f.view) return `<div class="field"><div class="field-head">${esc(f.label)}<span class="tb-flex"></span>${view}</div>
+        <div class="hl-wrap"><pre class="hl" aria-hidden="true"></pre><textarea id="${id}" data-k="${f.key}" data-type="${f.type}" data-view-field rows="${f.rows || 6}" spellcheck="false" wrap="off" class="code-editor">${esc(val)}</textarea></div></div>`;
       return `<label>${esc(f.label)}<textarea id="${id}" data-k="${f.key}" data-type="${f.type}" rows="${f.rows || 6}" spellcheck="false" ${f.code ? 'class="code-editor"' : ''}>${esc(val)}</textarea></label>`;
     }
     return `<label class="${f.narrow ? 'narrow' : ''}">${esc(f.label)}<input id="${id}" data-k="${f.key}" ${f.type === 'number' ? 'type="number"' : ''} value="${esc(v ?? '')}" placeholder="${esc(f.placeholder || '')}" spellcheck="false"></label>`;
+  };
+
+  const paintBody = () => {
+    const t = $('#rules-root [data-view-field]');
+    if (!t) return;
+    const wrap = t.parentElement;
+    const pre = wrap.querySelector('.hl');
+    const on = bodyView === 'pretty';
+    wrap.classList.toggle('on', on);
+    if (!on) return;
+    pre.innerHTML = `${highlightJSON(t.value)}\n`;
+    pre.scrollTop = t.scrollTop; pre.scrollLeft = t.scrollLeft;
   };
 
   const draw = () => {
@@ -1104,6 +1165,7 @@ function openRules(type = 'mapLocalRules', prefill) {
       <button class="btn" id="r-add">＋ Nueva</button></div>
       <div class="rule-list">${rows}</div>
       ${editor ? `<div class="rule-editor">${editor}</div>` : ''}`;
+    paintBody();
   };
 
   // Los cambios del editor se aplican al objeto en vivo
@@ -1114,6 +1176,7 @@ function openRules(type = 'mapLocalRules', prefill) {
     else if (e.target.dataset.type === 'headers') editing[k] = textToHeaders(e.target.value);
     else if (e.target.type === 'number') editing[k] = Number(e.target.value);
     else editing[k] = k === 'method' ? e.target.value.toUpperCase() : e.target.value;
+    if (e.target.hasAttribute('data-view-field')) paintBody();
     save();
   };
 
@@ -1145,6 +1208,12 @@ function openRules(type = 'mapLocalRules', prefill) {
       }
     }
   });
+  // La capa de colores acompaña el scroll del textarea (scroll no burbujea: lo escuchamos en captura)
+  root.addEventListener('scroll', (e) => {
+    if (!e.target.hasAttribute || !e.target.hasAttribute('data-view-field')) return;
+    const pre = e.target.parentElement.querySelector('.hl');
+    pre.scrollTop = e.target.scrollTop; pre.scrollLeft = e.target.scrollLeft;
+  }, true);
   const updateBadges = () => {
     root.querySelectorAll('.rule-tabs button').forEach((b) => {
       const n = lists[b.dataset.type].filter((r) => r.enabled).length;
@@ -1194,6 +1263,7 @@ function openRules(type = 'mapLocalRules', prefill) {
       try { localStorage.setItem('mapLocalBodyView', mode); } catch { /* sin storage */ }
       root.querySelectorAll('[data-view]').forEach((x) => x.classList.toggle('active', x.dataset.view === mode));
       if (t && out != null && out !== t.value) { t.value = out; onInput({ target: t }); }
+      paintBody();
       return;
     }
     if (e.target.id === 'r-add') {
@@ -1298,6 +1368,7 @@ function flowAsText(d) {
 }
 
 async function openDiff(idA, idB) {
+  if (!AUX) { api.openWindow('diff', [idA, idB]); return; }
   const [a, b] = await Promise.all([api.detail(idA), api.detail(idB)]);
   if (!a || !b) return;
   const ta = flowAsText(a);
@@ -1325,6 +1396,14 @@ function toast(msg) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
 }
 
+// ⌘A: selecciona todos los requests visibles (respeta filtros y búsqueda)
+function selectAllRows() {
+  if (!S.view.length) return;
+  S.selected = new Set(S.view.map((f) => f.id));
+  if (S.focusId == null || !S.selected.has(S.focusId)) S.focusId = S.view[S.view.length - 1].id;
+  renderRows();
+}
+
 // Mueve la selección una fila (Shift extiende la selección) y la mantiene visible
 function moveSelection(step, extend) {
   if (!S.view.length) return;
@@ -1347,6 +1426,8 @@ function bindUI() {
   $('#rows').addEventListener('mousedown', (e) => {
     const row = e.target.closest('.row');
     if (!row || e.button !== 0) return;
+    e.preventDefault(); // evita seleccionar texto al hacer Shift+clic
+    $('#rows-viewport').focus({ preventScroll: true });
     select(Number(row.dataset.id), { additive: e.metaKey || e.ctrlKey, range: e.shiftKey });
   });
   $('#rows').addEventListener('dblclick', (e) => {
@@ -1366,13 +1447,14 @@ function bindUI() {
       e.preventDefault();
       moveSelection(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey);
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
       deleteSelected();
     } else if ((e.metaKey || e.ctrlKey) && e.key === 'c') {
       const f = S.byId.get(S.focusId);
       if (f) api.copy(f.url).then(() => toast('URL copiada'));
-    } else if ((e.metaKey || e.ctrlKey) && e.key === 'a') {
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      S.selected = new Set(S.view.map((f) => f.id)); renderRows();
+      selectAllRows();
     }
   });
 
@@ -1460,6 +1542,18 @@ function bindUI() {
       }
     }
     if ((e.metaKey || e.ctrlKey) && e.key === 'f') { e.preventDefault(); $('#search').focus(); $('#search').select(); }
+    // Borrar (⌫ / Supr) y seleccionar todo (⌘A) en la lista, salvo que se esté escribiendo, haya un modal
+    // abierto o se esté seleccionando texto en el inspector
+    const t = e.target;
+    const free = !(t.closest && t.closest('input, textarea, select, [contenteditable="true"], #rows-viewport, #inspector'))
+      && $('#modal-backdrop').hidden && $('#bp-backdrop').hidden;
+    if (free && (e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      deleteSelected();
+    } else if (free && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      selectAllRows();
+    }
   });
 
   // Resizers
