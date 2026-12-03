@@ -239,6 +239,8 @@ code.box { display: block; padding: 8px; background: var(--bg-2); border-radius:
 /* Aviso sobre la tabla */
 #hint-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #f59e0b22; border-bottom: 1px solid #f59e0b55; font-size: 12px; flex-wrap: wrap; }
 #hint-bar .tb-flex { flex: 1; }
+#hint-bar .hint-close { background: none; border: 0; color: inherit; opacity: .6; cursor: pointer; font-size: 13px; padding: 2px 4px; }
+#hint-bar .hint-close:hover { opacity: 1; }
 #empty-filter { pointer-events: auto; }
 .sim-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; flex-wrap: wrap; }
 .sim-row .btn { padding: 3px 10px; }

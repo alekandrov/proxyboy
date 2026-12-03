@@ -698,6 +698,9 @@ function appMenu(e, appId) {
 // Aviso cuando la app/dominio filtrado solo tiene conexiones HTTPS sin descifrar
 // Conexiones de la app seleccionada que no pasan por Proxyboy (se consulta cada pocos segundos)
 const direct = { appId: null, at: 0, data: null, pending: false };
+// Apps para las que el usuario cerró el aviso de conexiones directas (no se vuelve a mostrar)
+const directDismissed = new Set(store('directHintDismissed', []));
+const directKey = (app) => app.bundleId || app.name;
 function checkDirect(appId) {
   if (direct.pending || (direct.appId === appId && Date.now() - direct.at < 5000)) return;
   direct.pending = true;
@@ -717,11 +720,12 @@ function renderHintBar() {
     const sslErrors = flows.filter((f) => f.tags.includes('ssl-error'));
     if (app && app.source === 'process') checkDirect(app.id);
     const d = direct.appId === S.appFilter ? direct.data : null;
-    if (app && d && d.count) {
+    if (app && d && d.count && !(S.app.systemProxy && directDismissed.has(directKey(app)))) {
       const list = d.remotes.map(esc).join(', ');
       html = S.app.systemProxy
         ? `⚠ <span><b>${esc(app.name)}</b> tiene <b>${d.count}</b> conexión(es) abiertas que <b>no pasan por Proxyboy</b> (se abrieron antes de activar el proxy y la app las sigue reusando): esos requests no se ven. <span class="muted">${list}</span></span>
-          <span class="tb-flex"></span>${app.simulator && app.bundleId ? '<button class="btn primary" data-hint="restart">Reiniciar app</button>' : '<span class="muted">Reiniciá la app.</span>'}`
+          <span class="tb-flex"></span>${app.simulator && app.bundleId ? '<button class="btn primary" data-hint="restart">Reiniciar app</button>' : '<span class="muted">Reiniciá la app.</span>'}
+          <button class="hint-close" data-hint="dismiss" title="No mostrar más para esta app">✕</button>`
         : `⚠ <span>El <b>proxy del sistema está apagado</b>: <b>${esc(app.name)}</b> se conecta directo (${d.count} conexión(es)) y sus requests no pasan por Proxyboy.</span>
           <span class="tb-flex"></span><button class="btn primary" data-hint="sysproxy">Activar proxy del sistema</button>`;
     } else if (app && sslErrors.length && app.simulator && !(S.app.simulatorsWithCert || []).includes(app.udid)) {
@@ -739,6 +743,7 @@ function renderHintBar() {
       if (b.dataset.hint === 'ssl') toggleSSLApp(app, true);
       if (b.dataset.hint === 'cert') installCertInSims([app.udid]).then(refresh);
       if (b.dataset.hint === 'restart') restartSimApp(app).then(() => { direct.at = 0; });
+      if (b.dataset.hint === 'dismiss') { directDismissed.add(directKey(app)); persist('directHintDismissed', [...directDismissed]); renderHintBar(); }
       if (b.dataset.hint === 'sysproxy') toggleSystemProxy().then(() => { direct.at = 0; refresh(); });
     };
   }
