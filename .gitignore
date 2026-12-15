@@ -1,3 +1,7 @@
 node_modules/
 dist/
 .DS_Store
+
+# Escenarios: solo se versionan los ejemplos genéricos; los propios quedan locales
+scenarios/*
+!scenarios/ejemplo-*.json
