@@ -7,7 +7,7 @@ Hecho con **Electron + Node.js**, sin servicios externos: todo corre en tu máqu
 
 **Contenido:** [Funcionalidades](#funcionalidades) · [Instalación](#instalación) · [Primeros pasos](#primeros-pasos) ·
 [Simulador de iOS](#simulador-de-ios) · [Emulador Android](#emulador-android-o-teléfono-por-usb) ·
-[Celular por Wi-Fi](#celular-por-wi-fi) · [Reglas](#reglas) · [Consola](#consola) · [Tests](#tests)
+[Celular por Wi-Fi](#celular-por-wi-fi) · [Reglas](#reglas) · [Escenarios](#escenarios) · [Consola](#consola) · [Tests](#tests)
 
 ## Funcionalidades
 
@@ -29,6 +29,7 @@ Hecho con **Electron + Node.js**, sin servicios externos: todo corre en tu máqu
   - **Breakpoints**: pausá el request y/o la response para editar método, URL, status, headers y body antes de seguir, o abortar.
   - **Scripts**: JavaScript con `onRequest` / `onResponse` que modifica el tráfico al vuelo; `console.log` aparece en la pestaña Info.
   - **Block List**: corta conexiones a URLs que coincidan.
+- **Escenarios**: sets de respuestas por casuística, cargados desde archivos JSON y elegidos desde el menú.
 - **Proxy del sistema** con un clic (se desactiva solo al salir).
 - **Instalación del certificado** en el sistema (macOS llavero / Windows almacén del usuario) y página `http://proxy.boy` para bajarlo desde el celular.
 - Hacia los servidores confía en las CAs del sistema operativo además de las de Node: funciona con inspección TLS corporativa (Netskope, Zscaler…).
@@ -200,6 +201,45 @@ En Map Local el body se ve como **Pretty** (JSON indentado y con colores) o **Ra
 
 ![Reglas: Map Local con body Pretty / Raw](docs/screenshots/reglas.png)
 
+## Escenarios
+
+Un **escenario** es un set de respuestas Map Local para probar una casuística de punta a punta, sin armar regla por regla.
+Cada archivo JSON es una casuística con varios escenarios, y desde el menú **Escenarios** elegís cuál queda activo.
+Las reglas del escenario activo tienen prioridad sobre tus reglas Map Local; **Sin escenario** las apaga.
+
+- **Importar escenarios…** copia el archivo a la carpeta de escenarios. También podés dejarlo ahí a mano (**Abrir carpeta de escenarios**): Proxyboy recarga solo al detectar cambios (o con **Recargar**, ⌘/Ctrl+⌥+E).
+- Corriendo desde el repo, la carpeta es `scenarios/`. Solo se versionan los ejemplos (`ejemplo-*.json`); cualquier otro archivo queda en el `.gitignore`, así tus escenarios con datos o URLs de tu proyecto no terminan en un commit. En la app empaquetada la carpeta es `<datos de la app>/scenarios`.
+- El nombre del escenario activo aparece en el menú (`Escenario: Casuística › Escenario`).
+
+```json
+{
+  "name": "Checkout",
+  "baseUrl": "https://api.example.com",
+  "shared": [{ "method": "GET", "url": "/1/status*", "body": { "ok": true } }],
+  "scenarios": [
+    {
+      "id": "pago-ok",
+      "name": "Pago aprobado",
+      "description": "Se ve en el menú debajo del nombre",
+      "rules": [
+        { "method": "GET", "url": "/1/orders*", "body": [{ "id": "o-1", "dueDate": "{{date:+3d}}" }] },
+        { "method": "POST", "url": "/1/payments", "status": 201, "body": { "status": "APPROVED" } }
+      ]
+    },
+    {
+      "id": "pago-error",
+      "name": "Pago con error",
+      "rules": [{ "method": "POST", "url": "/1/payments", "status": 500, "body": { "message": "boom" } }]
+    }
+  ]
+}
+```
+
+- `url` admite comodines como cualquier regla. Si empieza con `/` se le antepone `baseUrl`.
+- `body` puede ser JSON (objeto o lista) o un string. `status` por defecto es 200 y `headers` por defecto es `Content-Type: application/json`.
+- `shared` (opcional) se suma a todos los escenarios del archivo.
+- Fechas relativas a hoy, resueltas al activar el escenario: `{{date}}`, `{{date:+3d}}`, `{{date:-7d}}` → `2026-12-18`; `{{datetime:-3d}}` → `2026-12-12T00:00:00-03:00`.
+
 ## Consola
 
 ```bash
@@ -250,6 +290,7 @@ Los scripts corren en un sandbox de Node (`vm`) con timeout de 2 s. No es un ais
 | `src/main/proxy.js` | Motor del proxy (HTTP/1.1 y HTTP/2, CONNECT/MITM, WebSocket, reglas, breakpoints, HAR) |
 | `src/main/upstream.js` | Conexiones al servidor real (HTTP/1.1 y HTTP/2 con ALPN y sesiones reutilizables) |
 | `src/main/rules.js` | Matching con comodines, Map Remote y sandbox de scripts |
+| `src/main/scenarios.js` | Escenarios: carga de archivos JSON, fechas relativas y conversión a Map Local |
 | `src/main/websocket.js` | Parser de frames WebSocket |
 | `src/main/procinfo.js` | Identifica la app de cada conexión (lsof / netstat / ss + bundle, simulador iOS, User-Agent) |
 | `src/main/android.js` | Emuladores y dispositivos Android vía adb (proxy, VPN, certificado, restaurar al salir) |

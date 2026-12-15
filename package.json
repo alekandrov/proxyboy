@@ -7,7 +7,7 @@
     "start": "electron .",
     "proxy": "node src/main/cli.js",
     "android": "node src/main/android-cli.js",
-    "test": "node test/smoke.js",
+    "test": "node test/scenarios.js && node test/smoke.js",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
     "install-app": "bash scripts/install-mac-app.sh"

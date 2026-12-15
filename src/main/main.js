@@ -8,6 +8,7 @@ const { CertificateAuthority } = require('./ca');
 const { ProxyServer } = require('./proxy');
 const system = require('./system');
 const android = require('./android');
+const scenarios = require('./scenarios');
 
 // Dispositivos Android a los que les pusimos el proxy: se lo sacamos al salir para no dejarlos sin internet
 const androidOwned = new Set();
@@ -49,6 +50,7 @@ const defaults = {
   breakpointRules: [],
   scriptRules: [],
   autoSystemProxy: true, // al abrir Proxyboy se activa el proxy del sistema (como Proxyman)
+  activeScenario: null, // "casuística/escenario" de la carpeta de escenarios
 };
 let settings = { ...defaults };
 
@@ -76,12 +78,116 @@ function applySettingsToProxy() {
     http2: settings.http2,
   });
   proxy.setRules({
-    mapLocal: settings.mapLocalRules,
+    // Las reglas del escenario activo van primero: tienen prioridad sobre las Map Local propias
+    mapLocal: [...activeScenarioRules(), ...settings.mapLocalRules],
     mapRemote: settings.mapRemoteRules,
     block: settings.blockRules,
     breakpoints: settings.breakpointRules,
     scripts: settings.scriptRules,
   });
+}
+
+// ---------------- Escenarios ----------------
+// Archivos JSON: cada uno es una casuística con varios escenarios (ver scenarios.js).
+// Corriendo desde el repo se usa su carpeta `scenarios/`: solo los `ejemplo-*.json` se versionan y el resto
+// queda en el .gitignore, así los escenarios propios no terminan en un commit. Empaquetada, <userData>/scenarios.
+const scenariosDir = () => (app.isPackaged
+  ? path.join(app.getPath('userData'), 'scenarios')
+  : path.join(__dirname, '..', '..', 'scenarios'));
+let scenarioGroups = [];
+let scenarioErrors = [];
+let scenarioWatcher = null;
+let scenarioReloadTimer = null;
+
+function reloadScenarios() {
+  ({ groups: scenarioGroups, errors: scenarioErrors } = scenarios.loadScenarioDir(scenariosDir()));
+  // Si el escenario activo ya no existe (se borró o renombró el archivo), queda sin escenario
+  if (settings.activeScenario && !scenarios.findScenario(scenarioGroups, settings.activeScenario)) {
+    settings.activeScenario = null;
+    saveSettings();
+  }
+}
+
+function activeScenarioRules() {
+  const found = scenarios.findScenario(scenarioGroups, settings.activeScenario);
+  return found ? scenarios.toMapLocalRules(found.group, found.scenario) : [];
+}
+
+function activeScenarioLabel() {
+  const found = scenarios.findScenario(scenarioGroups, settings.activeScenario);
+  return found ? `${found.group.name} › ${found.scenario.name}` : null;
+}
+
+function setActiveScenario(key) {
+  settings.activeScenario = key;
+  saveSettings();
+  applySettingsToProxy();
+  buildMenu();
+  broadcastState();
+}
+
+// Recarga sola cuando se agregan o editan archivos en la carpeta
+function watchScenarios() {
+  fs.mkdirSync(scenariosDir(), { recursive: true });
+  if (scenarioWatcher) return;
+  try {
+    scenarioWatcher = fs.watch(scenariosDir(), () => {
+      clearTimeout(scenarioReloadTimer);
+      scenarioReloadTimer = setTimeout(() => { reloadScenarios(); applySettingsToProxy(); buildMenu(); broadcastState(); }, 300);
+    });
+  } catch { /* sin watch: queda "Recargar" en el menú */ }
+}
+
+async function importScenarios() {
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Importar escenarios',
+    filters: [{ name: 'Escenarios', extensions: ['json'] }],
+    properties: ['openFile', 'multiSelections'],
+  });
+  if (res.canceled) return;
+  const failed = [];
+  for (const file of res.filePaths) {
+    try {
+      scenarios.validateGroup(JSON.parse(fs.readFileSync(file, 'utf8')), file);
+      fs.copyFileSync(file, path.join(scenariosDir(), path.basename(file)));
+    } catch (e) {
+      failed.push(`${path.basename(file)}: ${e.message}`);
+    }
+  }
+  reloadScenarios();
+  applySettingsToProxy();
+  buildMenu();
+  if (failed.length) dialog.showErrorBox('No se pudieron importar algunos escenarios', failed.join('\n'));
+}
+
+function scenariosMenu() {
+  const active = settings.activeScenario;
+  const items = [
+    { label: 'Sin escenario', type: 'radio', checked: !active, click: () => setActiveScenario(null) },
+  ];
+  for (const g of scenarioGroups) {
+    items.push({ type: 'separator' }, { label: g.name, enabled: false });
+    for (const s of g.scenarios) {
+      const key = `${g.id}/${s.id}`;
+      items.push({
+        label: s.name, sublabel: s.description || undefined, type: 'radio', checked: active === key, click: () => setActiveScenario(key),
+      });
+    }
+  }
+  if (scenarioErrors.length) {
+    items.push({ type: 'separator' }, {
+      label: `⚠︎ ${scenarioErrors.length} archivo(s) con errores…`,
+      click: () => dialog.showErrorBox('Escenarios con errores', scenarioErrors.map((e) => `${path.basename(e.file)}: ${e.message}`).join('\n')),
+    });
+  }
+  items.push(
+    { type: 'separator' },
+    { label: 'Importar escenarios…', click: () => importScenarios() },
+    { label: 'Abrir carpeta de escenarios', click: () => shell.openPath(scenariosDir()) },
+    { label: 'Recargar', accelerator: 'CmdOrCtrl+Alt+E', click: () => { reloadScenarios(); applySettingsToProxy(); buildMenu(); } },
+  );
+  const label = activeScenarioLabel();
+  return { label: label ? `Escenario: ${label}` : 'Escenarios', submenu: items };
 }
 
 // ---------------- Íconos .icns (macOS) ----------------
@@ -159,6 +265,7 @@ async function state() {
     androidDevices: await android.listDevices(proxy.port), // null si no hay SDK de Android
     androidWithCert: settings.androidWithCert || [],
     systemProxy: await system.isSystemProxyEnabled(proxy.port),
+    activeScenario: activeScenarioLabel(),
     ips: system.localIPs(),
   };
 }
@@ -286,6 +393,7 @@ function buildMenu() {
         { label: 'Certificado…', click: send('certificate') },
       ],
     },
+    scenariosMenu(),
     { role: 'viewMenu' },
     { role: 'windowMenu' },
   ];
@@ -426,6 +534,8 @@ app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return;
   if (process.platform === 'darwin' && app.dock) app.dock.setIcon(ICON);
   loadSettings();
+  watchScenarios();
+  reloadScenarios();
   ca = new CertificateAuthority(app.getPath('userData'));
   proxy = new ProxyServer({ ca, port: settings.port });
   applySettingsToProxy();

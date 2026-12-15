@@ -1,0 +1,35 @@
+{
+  "name": "Ejemplo: checkout",
+  "baseUrl": "https://api.example.com",
+  "shared": [
+    { "method": "GET", "url": "/1/status*", "body": { "ok": true } }
+  ],
+  "scenarios": [
+    {
+      "id": "pago-aprobado",
+      "name": "Pago aprobado",
+      "description": "Orden pendiente que vence en 3 días y pago aprobado",
+      "rules": [
+        { "method": "GET", "url": "/1/orders*", "body": [{ "id": "o-1", "status": "PENDING", "total": 1500.5, "dueDate": "{{date:+3d}}" }] },
+        { "method": "POST", "url": "/1/payments", "status": 201, "body": { "id": "p-1", "status": "APPROVED" } }
+      ]
+    },
+    {
+      "id": "orden-vencida",
+      "name": "Orden vencida",
+      "description": "La orden venció hace 5 días",
+      "rules": [
+        { "method": "GET", "url": "/1/orders*", "body": [{ "id": "o-1", "status": "OVERDUE", "total": 1500.5, "dueAt": "{{datetime:-5d}}" }] }
+      ]
+    },
+    {
+      "id": "pago-error",
+      "name": "Pago con error",
+      "description": "El servicio de pagos responde 500",
+      "rules": [
+        { "method": "GET", "url": "/1/orders*", "body": [] },
+        { "method": "POST", "url": "/1/payments", "status": 500, "body": { "message": "Internal error" } }
+      ]
+    }
+  ]
+}
