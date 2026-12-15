@@ -91,9 +91,13 @@ function applySettingsToProxy() {
 // Archivos JSON: cada uno es una casuística con varios escenarios (ver scenarios.js).
 // Corriendo desde el repo se usa su carpeta `scenarios/`: solo los `ejemplo-*.json` se versionan y el resto
 // queda en el .gitignore, así los escenarios propios no terminan en un commit. Empaquetada, <userData>/scenarios.
-const scenariosDir = () => (app.isPackaged
-  ? path.join(app.getPath('userData'), 'scenarios')
-  : path.join(__dirname, '..', '..', 'scenarios'));
+// No alcanza con `app.isPackaged`: la app de Aplicaciones que instala `npm run install-app` es un bundle de Electron
+// (isPackaged = true) que carga el código del repo, así que se mira si el código está dentro de un checkout de git.
+const REPO_DIR = path.join(__dirname, '..', '..');
+const runningFromRepo = fs.existsSync(path.join(REPO_DIR, '.git'));
+const scenariosDir = () => (runningFromRepo
+  ? path.join(REPO_DIR, 'scenarios')
+  : path.join(app.getPath('userData'), 'scenarios'));
 let scenarioGroups = [];
 let scenarioErrors = [];
 let scenarioWatcher = null;
