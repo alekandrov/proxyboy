@@ -1434,23 +1434,33 @@ function scrollToRow(i) {
 
 // ---------------- Seguir último ----------------
 // Elegir otra fila a mano lo apaga, para poder mirarla sin que el próximo request mueva la selección
+let followPos = ''; // "id:fila" de la última vez que acomodamos el scroll
 function setFollow(on) {
   if (S.follow === on) return;
   S.follow = on;
+  followPos = '';
   $('#btn-follow').classList.toggle('on', on);
   $('#btn-follow').setAttribute('aria-pressed', String(on));
   if (on) refresh();
 }
 
-// El último en llegar entre los visibles (respeta filtros), sin importar por qué columna esté ordenada la lista
+// Ordenada por llegada (# / Hora / Fecha), el último es siempre la punta: arriba si es descendente, abajo si es
+// ascendente. Con otro orden, es el último en llegar esté donde esté. Siempre entre los visibles (respeta filtros).
+function latestIndex() {
+  if (['id', 'time', 'date', 'timeComplete'].includes(S.sort.key)) return S.sort.dir === 'desc' ? 0 : S.view.length - 1;
+  let last = 0;
+  S.view.forEach((f, i) => { if (f.id > S.view[last].id) last = i; });
+  return last;
+}
+
 function selectLatest() {
-  let last = -1;
-  S.view.forEach((f, i) => { if (last < 0 || f.id > S.view[last].id) last = i; });
-  if (last < 0) return;
-  const { id } = S.view[last];
-  if (id === S.focusId && S.selected.size === 1) return;
-  select(id);
-  scrollToRow(last);
+  if (!S.view.length) return;
+  const i = latestIndex();
+  const { id } = S.view[i];
+  if (id !== S.focusId || S.selected.size !== 1) select(id);
+  // Solo si cambió de request o de lugar (ej. se invirtió el orden), para no pelear con el scroll manual
+  const pos = `${id}:${i}`;
+  if (pos !== followPos) { followPos = pos; scrollToRow(i); }
 }
 
 // ---------------- Eventos de la UI ----------------

@@ -83,6 +83,7 @@ seleccionados, **⌘F** busca, **⌘C** copia la URL, doble clic edita y repite 
 
 **Seguir último** (arriba a la derecha de la lista) selecciona el último request y avanza solo con cada uno nuevo, así ves
 las llamadas y sus respuestas sin tocar el mouse. Respeta los filtros: con una app elegida, sigue solo los de esa app.
+Con la lista ordenada por hora se queda en la punta: arriba si lo más nuevo está arriba, abajo si está abajo.
 Se apaga con el mismo botón o al elegir otra fila.
 
 Reglas, Certificado, SSL, Nuevo request y Comparar se abren en **ventanas propias**: se pueden mover por toda la pantalla
