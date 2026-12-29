@@ -33,6 +33,7 @@ const S = {
   detail: null,
   app: null,
   recording: true,
+  follow: false, // "Seguir último": la selección avanza sola con cada request nuevo
   bpQueue: [],
 };
 
@@ -170,6 +171,7 @@ function refresh() {
     $('#rows-spacer').style.height = `${S.view.length * ROW_H}px`;
     if (atBottom && followsTail()) vp.scrollTop = vp.scrollHeight;
     renderRows();
+    if (S.follow) selectLatest();
     renderSidebar();
     $('#empty').hidden = S.flows.length > 0;
     const filtered = S.flows.length > 0 && S.view.length === 0;
@@ -1404,6 +1406,7 @@ function toast(msg) {
 // ⌘A: selecciona todos los requests visibles (respeta filtros y búsqueda)
 function selectAllRows() {
   if (!S.view.length) return;
+  setFollow(false);
   S.selected = new Set(S.view.map((f) => f.id));
   if (S.focusId == null || !S.selected.has(S.focusId)) S.focusId = S.view[S.view.length - 1].id;
   renderRows();
@@ -1416,12 +1419,38 @@ function moveSelection(step, extend) {
   i = i < 0 ? (step > 0 ? 0 : S.view.length - 1) : Math.min(S.view.length - 1, Math.max(0, i + step));
   const f = S.view[i];
   if (!f) return;
+  setFollow(false);
   if (extend) { S.selected.add(f.id); S.focusId = f.id; renderRows(); loadDetail(f.id); } else select(f.id);
+  scrollToRow(i);
+}
+
+function scrollToRow(i) {
   const vp = $('#rows-viewport');
   // El encabezado es sticky: la fila i empieza en HEAD_H + i * ROW_H dentro del área con scroll
   const y = i * ROW_H;
   if (y < vp.scrollTop) vp.scrollTop = y;
   else if (HEAD_H + y + ROW_H > vp.scrollTop + vp.clientHeight) vp.scrollTop = HEAD_H + y + ROW_H - vp.clientHeight;
+}
+
+// ---------------- Seguir último ----------------
+// Elegir otra fila a mano lo apaga, para poder mirarla sin que el próximo request mueva la selección
+function setFollow(on) {
+  if (S.follow === on) return;
+  S.follow = on;
+  $('#btn-follow').classList.toggle('on', on);
+  $('#btn-follow').setAttribute('aria-pressed', String(on));
+  if (on) refresh();
+}
+
+// El último en llegar entre los visibles (respeta filtros), sin importar por qué columna esté ordenada la lista
+function selectLatest() {
+  let last = -1;
+  S.view.forEach((f, i) => { if (last < 0 || f.id > S.view[last].id) last = i; });
+  if (last < 0) return;
+  const { id } = S.view[last];
+  if (id === S.focusId && S.selected.size === 1) return;
+  select(id);
+  scrollToRow(last);
 }
 
 // ---------------- Eventos de la UI ----------------
@@ -1433,6 +1462,7 @@ function bindUI() {
     if (!row || e.button !== 0) return;
     e.preventDefault(); // evita seleccionar texto al hacer Shift+clic
     $('#rows-viewport').focus({ preventScroll: true });
+    setFollow(false);
     select(Number(row.dataset.id), { additive: e.metaKey || e.ctrlKey, range: e.shiftKey });
   });
   $('#rows').addEventListener('dblclick', (e) => {
@@ -1444,6 +1474,7 @@ function bindUI() {
     if (!row) return;
     e.preventDefault();
     const id = Number(row.dataset.id);
+    setFollow(false);
     if (!S.selected.has(id)) select(id);
     rowMenu(e, id);
   });
@@ -1527,6 +1558,7 @@ function bindUI() {
   };
   $('#btn-record').onclick = toggleRecording;
   $('#btn-clear').onclick = clearAll;
+  $('#btn-follow').onclick = () => setFollow(!S.follow);
   $('#btn-system-proxy').onclick = toggleSystemProxy;
   $('#btn-compose').onclick = () => openCompose();
   $('#btn-rules').onclick = () => openRules();
