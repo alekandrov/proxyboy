@@ -92,6 +92,7 @@ body.mac #toolbar .drag-spacer { width: 70px; }
 .side-item.active .count { color: var(--sel-fg); }
 
 #content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#btn-follow { padding: 2px 9px; margin-left: 6px; white-space: nowrap; flex-shrink: 0; }
 #filters { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); align-items: center; overflow-x: auto; }
 .chip { border: none; background: transparent; padding: 2px 9px; border-radius: 10px; cursor: pointer; white-space: nowrap; }
 .chip:hover { background: var(--bg-3); }

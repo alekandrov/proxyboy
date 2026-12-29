@@ -112,7 +112,8 @@ function sortView(view) {
     if (ea || eb) return ea === eb ? a.id - b.id : ea ? 1 : -1; // vacíos siempre al final
     if (va < vb) return -1 * mul;
     if (va > vb) return 1 * mul;
-    return a.id - b.id;
+    // Mismo milisegundo: al ordenar por hora también se respeta el orden de llegada en el sentido elegido
+    return (key === 'time' || key === 'date' || key === 'timeComplete') ? (a.id - b.id) * mul : a.id - b.id;
   });
 }
 // Con orden cronológico ascendente seguimos el final de la lista mientras llegan requests
